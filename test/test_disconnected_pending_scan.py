@@ -35,6 +35,35 @@ class DisconnectedPendingScanTest(unittest.TestCase):
 		monitor.deviceAddedCallback.assert_not_called()
 		finished.assert_called_once_with([])
 
+	def test_same_connection_reacquires_name_while_old_scan_is_pending(self):
+		for failed in (False, True):
+			with self.subTest(failed=failed):
+				monitor = self.monitor()
+				name = 'com.victronenergy.battery.test'
+				owner = ':1.10'
+				finished = Mock()
+				progress = ScanProgress(finished)
+				progress.add(name)
+				monitor.scan_items_async(progress, name, owner)
+				done, error = monitor.dbusConn.call_async.call_args[0][-2:]
+
+				monitor._process_name_owner_changed(name, owner, '')
+				monitor._process_name_owner_changed(name, '', owner)
+				self.assertEqual(monitor.dbusConn.call_async.call_count, 2)
+				current = monitor.dbusConn.call_async.call_args[0][-2]
+
+				if failed:
+					error(Exception('old request failed'))
+				else:
+					done({'/DeviceInstance': {'Value': 1}})
+				finished.assert_called_once_with([])
+				monitor.deviceAddedCallback.assert_not_called()
+				self.assertEqual(monitor.scanned_owner(name), owner)
+
+				current({'/DeviceInstance': {'Value': 2}})
+				monitor.deviceAddedCallback.assert_called_once_with(name, 2)
+				self.assertEqual(monitor.get_service_list(), {name: 2})
+
 	def test_current_owner_reply_is_accepted(self):
 		monitor = self.monitor()
 		name = 'com.victronenergy.battery.test'
