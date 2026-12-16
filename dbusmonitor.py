@@ -576,7 +576,7 @@ class DbusMonitor(object):
 
 class AsyncDbusMonitor(DbusMonitor):
 	def __init__(self, *args, scanCompleteCallback=None, **kwargs):
-		# Services being scanned right now, and the owner we're scanning.
+		# Map each service being scanned to its (owner, ScanProgress) pair.
 		# Set before the super call, the constructor starts a scan.
 		self.pendingScans = {}
 		super().__init__(*args, **kwargs)
@@ -585,7 +585,7 @@ class AsyncDbusMonitor(DbusMonitor):
 	def scanned_owner(self, serviceName):
 		# A scan that is still in flight also counts as known
 		try:
-			return self.pendingScans[serviceName]
+			return self.pendingScans[serviceName][0]
 		except KeyError:
 			return super().scanned_owner(serviceName)
 
@@ -593,6 +593,12 @@ class AsyncDbusMonitor(DbusMonitor):
 		# Pass True, this is an initial scan triggered at startup
 		self.scan_dbus_services_async(callback=partial(
 			self._async_scan_callback, True))
+
+	def _process_name_owner_changed(self, name, oldowner, newowner):
+		pending = self.pendingScans.get(name)
+		if pending and oldowner != newowner and pending[0] == oldowner:
+			del self.pendingScans[name]
+		super()._process_name_owner_changed(name, oldowner, newowner)
 
 	def _process_newowner(self, name, owner):
 		# We already have the owner from NameOwnerChanged, so skip GetNameOwner
@@ -653,15 +659,16 @@ class AsyncDbusMonitor(DbusMonitor):
 			progress.complete(serviceName)
 			return
 
-		self.pendingScans[serviceName] = owner
+		# The same connection can release and reacquire a name before a reply.
+		self.pendingScans[serviceName] = (owner, progress)
 		self.dbusConn.call_async(serviceName, '/', VE_INTERFACE,
 			'GetItems', '', [],
 			partial(self.get_items_async_done, progress, serviceName, owner),
 			partial(self.get_items_async_error, progress, serviceName, owner))
 
 	def get_items_async_done(self, progress, serviceName, owner, values):
-		if self.pendingScans.get(serviceName) != owner:
-			# Superseded by a scan of a newer owner, drop this one
+		if self.pendingScans.get(serviceName) != (owner, progress):
+			# The service disappeared or a newer scan superseded this one
 			progress.complete(serviceName)
 			return
 
@@ -677,8 +684,8 @@ class AsyncDbusMonitor(DbusMonitor):
 	def get_items_async_error(self, progress, serviceName, owner, exc):
 		# Fall back to fetching deviceinstance, and GetValue/GetText
 		# Store item, so it can be scanned later
-		if self.pendingScans.get(serviceName) != owner:
-			# Superseded by a scan of a newer owner, drop this one
+		if self.pendingScans.get(serviceName) != (owner, progress):
+			# The service disappeared or a newer scan superseded this one
 			progress.complete(serviceName)
 			return
 
