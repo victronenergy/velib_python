@@ -5,8 +5,9 @@ python:
   - "3.7"
 
 before_install:
-  - sudo apt-get update
-  - sudo apt-get install dbus-x11 libcairo2-dev libdbus-1-dev libgirepository1.0-dev pkg-config
+  # All build dependencies below come from Ubuntu, so skip unrelated Travis apt sources.
+  - sudo apt-get -o Dir::Etc::sourceparts=- update
+  - sudo apt-get -o Dir::Etc::sourceparts=- install dbus-x11 libcairo2-dev libdbus-1-dev libgirepository1.0-dev pkg-config
   - python -m pip install --upgrade pip
 
 install:
