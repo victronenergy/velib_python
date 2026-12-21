@@ -82,6 +82,15 @@ class VeDbusItemExportTests(unittest.TestCase):
 		self.assertIs(type(v), dbus.Int32)
 		self.assertEqual(self.dbusConn.get_object('com.victronenergy.dbusexample', '/Int').GetText(), '40000')
 
+	def test_uint64_round_trip(self):
+		item = self.dbusConn.get_object('com.victronenergy.dbusexample', '/Writeable')
+		for value in (2**63, 2**64 - 1):
+			with self.subTest(value=value):
+				self.assertEqual(item.SetValue(dbus.UInt64(value)), 0)
+				result = item.GetValue()
+				self.assertIs(type(result), dbus.UInt64)
+				self.assertEqual(result, value)
+
 	def test_get_value_negativeint(self):
 		v = self.dbusConn.get_object('com.victronenergy.dbusexample', '/NegativeInt').GetValue()
 		self.assertEqual(v, -10)
