@@ -45,6 +45,45 @@ class VeDbusServiceTests(unittest.TestCase):
 """
 
 
+class VeDbusTreeExportTests(unittest.TestCase):
+	def setUp(self):
+		bus = dbus.SessionBus(private=True, mainloop=DBusGMainLoop())
+		self.addCleanup(bus.close)
+		self.service = VeDbusService('com.victronenergy.localtreetest', bus=bus, register=False)
+		self.addCleanup(self.service.__del__)
+
+	def test_empty_root(self):
+		self.assertEqual(self.service.root.local_get_value(), {})
+
+	def test_root_includes_all_relative_paths(self):
+		self.service.add_path('/Dc/0/Voltage', 12.5)
+		self.service.add_path('/Ac/Power', 100)
+		root = self.service.root
+		self.assertEqual(root.local_get_value(), {'Dc/0/Voltage': 12.5, 'Ac/Power': 100})
+		self.assertEqual(root.local_get_value(), root.GetValue())
+
+	def test_subtree_excludes_siblings_and_reflects_updates(self):
+		self.service.add_path('/Dc/0/Voltage', 12.5)
+		self.service.add_path('/Dc/0/Current', 2.0)
+		self.service.add_path('/DcExtra/Power', 100)
+		node = self.service._dbusnodes['/Dc']
+		self.assertEqual(node.local_get_value(), {'0/Voltage': 12.5, '0/Current': 2.0})
+		self.service['/Dc/0/Current'] = 3.0
+		del self.service['/Dc/0/Voltage']
+		self.assertEqual(node.local_get_value(), {'0/Current': 3.0})
+		self.assertEqual(node.local_get_value(), node.GetValue())
+
+	def test_recreated_subtree(self):
+		self.service.add_path('/Dc/1/Power', 100)
+		self.service.add_path('/Dc/10/Power', 200)
+		del self.service['/Dc/1/Power']
+		self.assertEqual(self.service.root.local_get_value(), {'Dc/10/Power': 200})
+
+		self.service.add_path('/Dc/1/Current', 0)
+		self.assertEqual(self.service._dbusnodes['/Dc/1'].local_get_value(), {'Current': 0})
+		self.assertEqual(self.service._dbusnodes['/Dc/10'].local_get_value(), {'Power': 200})
+
+
 class VeDbusItemExportTests(unittest.TestCase):
 	# The actual code calling VeDbusItemExport is in fixture_vedbus.py, which is ran as a subprocess. That
 	# code exports several values to the dbus. And then below test cases check if the exported values are
